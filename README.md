@@ -10,6 +10,15 @@
 </div>
 
 
+# ¿que es adelia?
+Adelia es una aplicacion de notas diseñada para entornos de trabajo y obras de construcion (trabajos en general)
+
+
+
+
+
+
+
 ## equipo de desarrollo
 
 <div align="center">
