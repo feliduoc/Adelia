@@ -7,10 +7,20 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -26,15 +36,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,108 +45,60 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.LifecycleOwner
-import com.example.grupo_5_biosur.media.GrabadorAudio
-import com.example.grupo_5_biosur.media.horaActual
-import com.example.grupo_5_biosur.model.Carpeta
-import com.example.grupo_5_biosur.model.Entry
-import com.example.grupo_5_biosur.model.Repositorio
-import com.example.grupo_5_biosur.model.claveDeHoy
-import com.example.grupo_5_biosur.model.fechaLarga
-import kotlinx.coroutines.delay
-
-private fun avisar(contexto: Context, mensaje: String) {
-    Toast.makeText(contexto, mensaje, Toast.LENGTH_SHORT).show()
-}
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.grupo_5_biosur.ui.screens.CamaraScreen
+import com.example.grupo_5_biosur.ui.screens.ConfiguracionCostosScreen
+import com.example.grupo_5_biosur.ui.screens.GestionObraScreen
+import com.example.grupo_5_biosur.ui.screens.InformeObraScreen
+import com.example.grupo_5_biosur.ui.screens.NuevaObraScreen
+import com.example.grupo_5_biosur.ui.screens.ObraScreen
+import com.example.grupo_5_biosur.ui.screens.ObrasScreen
+import com.example.grupo_5_biosur.ui.state.Pantalla
+import com.example.grupo_5_biosur.ui.viewmodel.AdeliaViewModel
+import com.example.grupo_5_biosur.util.fechaLarga
 
 private fun tienePermiso(contexto: Context, permiso: String): Boolean =
     ContextCompat.checkSelfPermission(contexto, permiso) == PackageManager.PERMISSION_GRANTED
 
-private enum class Pantalla { CARPETA, HISTORIAL }
+/** Orden aproximado de las pantallas para animar el avance o el retroceso. */
+private fun ordenPantalla(pantalla: Pantalla): Int = when (pantalla) {
+    Pantalla.OBRAS -> 0
+    Pantalla.OBRA -> 1
+    Pantalla.NUEVA_OBRA -> 1
+    Pantalla.GESTION_OBRA -> 2
+    Pantalla.INFORME -> 2
+    Pantalla.CONFIGURACION_COSTOS -> 3
+}
 
 @Composable
-fun AdeliaApp(carpetaInicialId: Long) {
+fun AdeliaApp(viewModel: AdeliaViewModel) {
     val contexto = LocalContext.current
-    var camaraAbierta by rememberSaveable { mutableStateOf(false) }
-    var grabando by remember { mutableStateOf(false) }
-    var segundos by remember { mutableIntStateOf(0) }
-    val grabador = remember { GrabadorAudio(contexto) }
+    val estado by viewModel.estado.collectAsStateWithLifecycle()
 
-    // Carpeta (día) que se está viendo y carpeta de hoy
-    var carpetaAbiertaId by remember { mutableLongStateOf(carpetaInicialId) }
-    var idHoy by remember { mutableLongStateOf(carpetaInicialId) }
-    var pantalla by remember { mutableStateOf(Pantalla.CARPETA) }
-    var mostrarRenombrar by remember { mutableStateOf(false) }
-    var nombreEditado by remember { mutableStateOf("") }
-
-    // Suceso al que se está adjuntando algo (null = se crea un suceso nuevo)
-    var destino by remember { mutableStateOf<Long?>(null) }
-    // Suceso tocado, mientras se muestra el menú de adjuntar
-    var sucesoElegido by remember { mutableStateOf<Long?>(null) }
-    var mostrarNota by remember { mutableStateOf(false) }
-    var textoNota by rememberSaveable { mutableStateOf("") }
-
-    // Al volver a la app, crea la carpeta de hoy si cambió el día
-    val duenoCicloVida = contexto as LifecycleOwner
-    DisposableEffect(duenoCicloVida) {
-        val observador = LifecycleEventObserver { _, evento ->
-            if (evento == Lifecycle.Event.ON_RESUME) {
-                val hoy = Repositorio.asegurarCarpetaDeHoy()
-                if (hoy != idHoy) {
-                    if (carpetaAbiertaId == idHoy) carpetaAbiertaId = hoy
-                    idHoy = hoy
-                }
-            }
-        }
-        duenoCicloVida.lifecycle.addObserver(observador)
-        onDispose { duenoCicloVida.lifecycle.removeObserver(observador) }
-    }
-
-    BackHandler(enabled = pantalla == Pantalla.HISTORIAL && !camaraAbierta) {
-        pantalla = Pantalla.CARPETA
-    }
-
-    // Si la app se cierra a mitad de una grabación, la descarta
-    DisposableEffect(Unit) {
-        onDispose { grabador.cancelar() }
-    }
-
-    // Cuenta los segundos mientras se graba
-    LaunchedEffect(grabando) {
-        segundos = 0
-        while (grabando) {
-            delay(1000)
-            segundos++
+    BackHandler(enabled = !estado.camaraAbierta && estado.pantalla != Pantalla.OBRAS) {
+        when (estado.pantalla) {
+            Pantalla.NUEVA_OBRA -> viewModel.cancelarNuevaObra()
+            Pantalla.GESTION_OBRA -> viewModel.volverAObra()
+            Pantalla.INFORME -> viewModel.volverAObra()
+            Pantalla.CONFIGURACION_COSTOS -> viewModel.volverAInforme()
+            else -> viewModel.verObras()
         }
     }
 
-    /** Guarda la entrada: como adjunto del suceso elegido o como suceso nuevo. */
-    fun agregar(entrada: Entry) {
-        val id = destino
-        if (id == null) Repositorio.nuevoSuceso(carpetaAbiertaId, entrada)
-        else Repositorio.adjuntar(carpetaAbiertaId, id, entrada)
-        destino = null
-    }
-
-    fun empezarGrabacion() {
-        if (grabador.iniciar()) {
-            grabando = true
-        } else {
-            destino = null
-            avisar(contexto, "No se pudo iniciar la grabación")
-        }
+    // Mensajes de una sola vez (errores de permisos, grabación, etc.)
+    LaunchedEffect(estado.mensaje) {
+        val mensaje = estado.mensaje ?: return@LaunchedEffect
+        Toast.makeText(contexto, mensaje, Toast.LENGTH_SHORT).show()
+        viewModel.consumirMensaje()
     }
 
     val permisoCamara = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { concedido ->
         if (concedido) {
-            camaraAbierta = true
+            viewModel.abrirCamara()
         } else {
-            destino = null
-            avisar(contexto, "Se necesita el permiso de cámara para tomar fotos")
+            viewModel.mostrarError("Se necesita el permiso de cámara para tomar fotos")
         }
     }
 
@@ -151,130 +106,188 @@ fun AdeliaApp(carpetaInicialId: Long) {
         ActivityResultContracts.RequestPermission()
     ) { concedido ->
         if (concedido) {
-            empezarGrabacion()
+            viewModel.iniciarGrabacion()
         } else {
-            destino = null
-            avisar(contexto, "Se necesita el permiso de micrófono para grabar")
+            viewModel.mostrarError("Se necesita el permiso de micrófono para grabar")
         }
     }
 
     fun abrirCamara() {
-        if (tienePermiso(contexto, Manifest.permission.CAMERA)) camaraAbierta = true
-        else permisoCamara.launch(Manifest.permission.CAMERA)
+        if (tienePermiso(contexto, Manifest.permission.CAMERA)) {
+            viewModel.abrirCamara()
+        } else {
+            permisoCamara.launch(Manifest.permission.CAMERA)
+        }
     }
 
     fun abrirMicrofono() {
-        if (tienePermiso(contexto, Manifest.permission.RECORD_AUDIO)) empezarGrabacion()
-        else permisoAudio.launch(Manifest.permission.RECORD_AUDIO)
+        if (tienePermiso(contexto, Manifest.permission.RECORD_AUDIO)) {
+            viewModel.iniciarGrabacion()
+        } else {
+            permisoAudio.launch(Manifest.permission.RECORD_AUDIO)
+        }
     }
 
-    fun cerrarNota() {
-        mostrarNota = false
-        textoNota = ""
-        destino = null
-    }
+    val obra = estado.obraAbierta
 
-    val carpeta: Carpeta = Repositorio.carpetas.firstOrNull { it.id == carpetaAbiertaId }
-        ?: Repositorio.carpetas.lastOrNull()
-        ?: Carpeta(0L, claveDeHoy(), "Nombre de carpeta")
-
-    if (camaraAbierta) {
+    if (estado.camaraAbierta) {
         CamaraScreen(
-            onFotoTomada = { ruta ->
-                agregar(Entry(id = System.currentTimeMillis(), hora = horaActual(), rutaFoto = ruta))
-                camaraAbierta = false
-            },
-            onCerrar = {
-                camaraAbierta = false
-                destino = null
-            }
-        )
-    } else if (pantalla == Pantalla.HISTORIAL) {
-        HistorialScreen(
-            carpetas = Repositorio.carpetas,
-            idHoy = idHoy,
-            onAbrir = { id ->
-                carpetaAbiertaId = id
-                pantalla = Pantalla.CARPETA
-            },
-            onVolver = { pantalla = Pantalla.CARPETA }
+            onFotoTomada = viewModel::onFotoTomada,
+            onCerrar = viewModel::cerrarCamara
         )
     } else {
-        FolderScreen(
-            nombre = carpeta.nombre,
-            fecha = fechaLarga(carpeta.fecha),
-            sucesos = carpeta.sucesos,
-            onSucesoClick = { id -> sucesoElegido = id },
-            onRenombrar = {
-                nombreEditado = carpeta.nombre
-                mostrarRenombrar = true
-            },
-            onHistorial = {
-                // No se cambia de día mientras hay una grabación en curso
-                if (!grabando) pantalla = Pantalla.HISTORIAL
-            },
-            grabando = grabando,
-            segundosGrabando = segundos,
-            onMicrofono = {
-                destino = null
-                abrirMicrofono()
-            },
-            onCamara = {
-                destino = null
-                abrirCamara()
-            },
-            onTeclado = {
-                destino = null
-                mostrarNota = true
-            },
-            onDetenerGrabacion = {
-                val ruta = grabador.detener()
-                grabando = false
-                if (ruta != null) {
-                    agregar(Entry(id = System.currentTimeMillis(), hora = horaActual(), rutaAudio = ruta))
+        AnimatedContent(
+            targetState = estado.pantalla,
+            modifier = Modifier.fillMaxSize(),
+            transitionSpec = {
+                if (initialState == Pantalla.NUEVA_OBRA || targetState == Pantalla.NUEVA_OBRA) {
+                    EnterTransition.None togetherWith ExitTransition.None
                 } else {
-                    destino = null
-                    avisar(contexto, "La grabación fue muy corta")
+                    val avanzando = ordenPantalla(targetState) >= ordenPantalla(initialState)
+                    val signo = if (avanzando) 1 else -1
+                    (fadeIn(tween(220)) +
+                        slideInHorizontally(tween(260)) { ancho -> signo * ancho / 10 }) togetherWith
+                        (fadeOut(tween(150)) +
+                            slideOutHorizontally(tween(200)) { ancho -> -signo * ancho / 10 })
                 }
             },
-            onCancelarGrabacion = {
-                grabador.cancelar()
-                grabando = false
-                destino = null
+            label = "pantalla"
+        ) { pantalla ->
+            when (pantalla) {
+                Pantalla.NUEVA_OBRA -> {
+                    NuevaObraScreen(
+                        estado = estado.nuevaObra,
+                        onNombreChange = viewModel::actualizarNombreNuevaObra,
+                        onFechaChange = viewModel::actualizarFechaNuevaObra,
+                        onHoraInicioChange = viewModel::actualizarHoraInicioNuevaObra,
+                        onHoraFinChange = viewModel::actualizarHoraFinNuevaObra,
+                        onGuardarPersonal = viewModel::guardarPersonalNuevaObra,
+                        onQuitarPersonal = viewModel::quitarPersonalNuevaObra,
+                        onGuardarEquipamiento = viewModel::guardarEquipamientoNuevaObra,
+                        onQuitarEquipamiento = viewModel::quitarEquipamientoNuevaObra,
+                        onGuardarMaterial = viewModel::guardarMaterialNuevaObra,
+                        onQuitarMaterial = viewModel::quitarMaterialNuevaObra,
+                        onGuardar = viewModel::guardarNuevaObra,
+                        onCancelar = viewModel::cancelarNuevaObra
+                    )
+                }
+
+                Pantalla.GESTION_OBRA -> {
+                    if (obra != null) {
+                        GestionObraScreen(
+                            personal = obra.personal,
+                            equipamiento = obra.equipamiento,
+                            materiales = obra.materiales,
+                            onVolver = viewModel::volverAObra,
+                            onGuardarPersonal = viewModel::guardarPersonalObra,
+                            onQuitarPersonal = viewModel::quitarPersonalObra,
+                            onGuardarEquipamiento = viewModel::guardarEquipamientoObra,
+                            onQuitarEquipamiento = viewModel::quitarEquipamientoObra,
+                            onGuardarMaterial = viewModel::guardarMaterialObra,
+                            onQuitarMaterial = viewModel::quitarMaterialObra
+                        )
+                    }
+                }
+
+                Pantalla.CONFIGURACION_COSTOS -> {
+                    ConfiguracionCostosScreen(
+                        configuracion = estado.configuracionCostos,
+                        onVolver = viewModel::volverAInforme,
+                        onGuardar = { configuracion ->
+                            viewModel.guardarConfiguracionCostos(configuracion)
+                            viewModel.volverAInforme()
+                        }
+                    )
+                }
+
+                Pantalla.INFORME -> {
+                    if (obra != null) {
+                        InformeObraScreen(
+                            obra = obra,
+                            configuracion = estado.configuracionCostos,
+                            onVolver = viewModel::volverAObra,
+                            onAjustarCalculo = viewModel::abrirConfiguracionCostos
+                        )
+                    }
+                }
+
+                Pantalla.OBRA -> {
+                    if (obra != null) {
+                        ObraScreen(
+                            nombre = obra.nombre,
+                            fecha = fechaLarga(obra.fecha),
+                            horaInicio = obra.horaInicio,
+                            horaFin = obra.horaFin,
+                            ubicacion = obra.ubicacion,
+                            personal = obra.personal,
+                            equipamiento = obra.equipamiento,
+                            materiales = obra.materiales,
+                            sucesos = obra.sucesos,
+                            onRecursos = viewModel::abrirGestionObra,
+                            onInforme = viewModel::abrirInforme,
+                            onSucesoClick = viewModel::seleccionarSuceso,
+                            onRenombrar = viewModel::abrirDialogoRenombrar,
+                            onVerObras = viewModel::verObras,
+                            grabando = estado.grabando,
+                            segundosGrabando = estado.segundosGrabando,
+                            onMicrofono = {
+                                viewModel.prepararEntradaNueva()
+                                abrirMicrofono()
+                            },
+                            onCamara = {
+                                viewModel.prepararEntradaNueva()
+                                abrirCamara()
+                            },
+                            onTeclado = viewModel::abrirNotaNueva,
+                            onDetenerGrabacion = viewModel::detenerGrabacion,
+                            onCancelarGrabacion = viewModel::cancelarGrabacion
+                        )
+                    }
+                }
+
+                Pantalla.OBRAS -> {
+                    ObrasScreen(
+                        obras = estado.obras,
+                        onAbrir = viewModel::abrirObra,
+                        onNuevaObra = viewModel::abrirFormularioNuevaObra,
+                        onGenerarInforme = viewModel::abrirInformeDeObra,
+                        onVolverAObra = if (estado.obraAbierta != null) {
+                            viewModel::volverAObra
+                        } else {
+                            null
+                        }
+                    )
+                }
             }
-        )
+        }
     }
 
-    // Cuadro para cambiar el nombre de la carpeta
-    if (mostrarRenombrar) {
+    // Cuadro para cambiar el nombre de la obra
+    if (estado.mostrarDialogoRenombrar) {
         AlertDialog(
-            onDismissRequest = { mostrarRenombrar = false },
-            title = { Text("Nombre de la carpeta") },
+            onDismissRequest = viewModel::cerrarDialogoRenombrar,
+            title = { Text("Nombre de la obra") },
             text = {
                 OutlinedTextField(
-                    value = nombreEditado,
-                    onValueChange = { nombreEditado = it },
+                    value = estado.nombreEditado,
+                    onValueChange = viewModel::actualizarNombreEditado,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
-                    val nuevo = nombreEditado.trim()
-                    if (nuevo.isNotEmpty()) Repositorio.renombrar(carpeta.id, nuevo)
-                    mostrarRenombrar = false
-                }) { Text("Guardar") }
+                TextButton(onClick = viewModel::guardarNombre) { Text("Guardar") }
             },
             dismissButton = {
-                TextButton(onClick = { mostrarRenombrar = false }) { Text("Cancelar") }
+                TextButton(onClick = viewModel::cerrarDialogoRenombrar) { Text("Cancelar") }
             }
         )
     }
 
     // Menú para adjuntar algo a un suceso
-    sucesoElegido?.let { id ->
+    estado.sucesoElegido?.let { id ->
         AlertDialog(
-            onDismissRequest = { sucesoElegido = null },
+            onDismissRequest = viewModel::cerrarMenuAdjuntar,
             title = { Text("Adjuntar a este suceso") },
             text = {
                 Column {
@@ -284,55 +297,45 @@ fun AdeliaApp(carpetaInicialId: Long) {
                     )
                     Spacer(Modifier.height(12.dp))
                     OpcionAdjuntar(Icons.Default.CameraAlt, "Agregar foto") {
-                        destino = id
-                        sucesoElegido = null
+                        viewModel.prepararAdjunto(id)
                         abrirCamara()
                     }
                     OpcionAdjuntar(Icons.Default.Mic, "Agregar nota de voz") {
-                        destino = id
-                        sucesoElegido = null
+                        viewModel.prepararAdjunto(id)
                         abrirMicrofono()
                     }
                     OpcionAdjuntar(Icons.Default.Keyboard, "Agregar nota de texto") {
-                        destino = id
-                        sucesoElegido = null
-                        mostrarNota = true
+                        viewModel.abrirNotaParaAdjuntar(id)
                     }
                 }
             },
             confirmButton = {},
             dismissButton = {
-                TextButton(onClick = { sucesoElegido = null }) { Text("Cancelar") }
+                TextButton(onClick = viewModel::cerrarMenuAdjuntar) { Text("Cancelar") }
             }
         )
     }
 
     // Cuadro para escribir una nota de texto
-    if (mostrarNota) {
+    if (estado.mostrarDialogoNota) {
         AlertDialog(
-            onDismissRequest = { cerrarNota() },
+            onDismissRequest = viewModel::cerrarDialogoNota,
             title = {
-                Text(if (destino == null) "Nueva nota de texto" else "Nota para este suceso")
+                Text(if (estado.destino == null) "Nueva nota de texto" else "Nota para este suceso")
             },
             text = {
                 OutlinedTextField(
-                    value = textoNota,
-                    onValueChange = { textoNota = it },
+                    value = estado.textoNota,
+                    onValueChange = viewModel::actualizarTextoNota,
                     placeholder = { Text("Escribe lo que ocurrió…") },
                     modifier = Modifier.fillMaxWidth()
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
-                    val texto = textoNota.trim()
-                    if (texto.isNotEmpty()) {
-                        agregar(Entry(id = System.currentTimeMillis(), hora = horaActual(), texto = texto))
-                    }
-                    cerrarNota()
-                }) { Text("Guardar") }
+                TextButton(onClick = viewModel::guardarNota) { Text("Guardar") }
             },
             dismissButton = {
-                TextButton(onClick = { cerrarNota() }) { Text("Cancelar") }
+                TextButton(onClick = viewModel::cerrarDialogoNota) { Text("Cancelar") }
             }
         )
     }

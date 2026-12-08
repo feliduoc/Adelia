@@ -19,7 +19,7 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Grupo_5_biosur">
         <activity
-            android:name=".MainActivity"
+            android:name=".ui.MainActivity"
             android:exported="true"
             android:screenOrientation="portrait"
             android:label="@string/app_name"
