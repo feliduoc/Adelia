@@ -37,18 +37,23 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.grupo_5_biosur.data.model.EquipamientoObra
 import com.example.grupo_5_biosur.data.model.MaterialObra
 import com.example.grupo_5_biosur.data.model.PersonalObra
 import com.example.grupo_5_biosur.data.model.Suceso
 import com.example.grupo_5_biosur.ui.components.BarraGrabacion
+import com.example.grupo_5_biosur.ui.components.ClimaCard
 import com.example.grupo_5_biosur.ui.components.ExpandableFab
 import com.example.grupo_5_biosur.ui.components.SucesoCard
+import com.example.grupo_5_biosur.ui.viewmodel.ClimaViewModel
 
 /** Notas y sucesos de una obra concreta. */
 @Composable
@@ -58,6 +63,8 @@ fun ObraScreen(
     horaInicio: String,
     horaFin: String,
     ubicacion: String?,
+    latitud: Double?,
+    longitud: Double?,
     personal: List<PersonalObra>,
     equipamiento: List<EquipamientoObra>,
     materiales: List<MaterialObra>,
@@ -81,6 +88,16 @@ fun ObraScreen(
     // Cada vez que se crea un suceso nuevo, baja hasta él
     LaunchedEffect(sucesos.size) {
         if (sucesos.isNotEmpty()) estadoLista.animateScrollToItem(sucesos.size)
+    }
+
+    // Clima actual en las coordenadas GPS de la obra
+    val climaViewModel: ClimaViewModel = viewModel(factory = ClimaViewModel.Factory)
+    val climaEstado by climaViewModel.estado.collectAsStateWithLifecycle()
+
+    LaunchedEffect(latitud, longitud) {
+        if (latitud != null && longitud != null) {
+            climaViewModel.cargar(latitud, longitud)
+        }
     }
 
     Scaffold(
@@ -156,6 +173,16 @@ fun ObraScreen(
                             style = MaterialTheme.typography.bodyMedium
                         )
                     }
+                }
+            }
+            if (latitud != null && longitud != null) {
+                item {
+                    ClimaCard(
+                        estado = climaEstado,
+                        onActualizar = {
+                            climaViewModel.cargar(latitud, longitud, forzar = true)
+                        }
+                    )
                 }
             }
             item {

@@ -4,6 +4,7 @@ package com.example.grupo_5_biosur.ui.state
 enum class Pantalla {
     OBRA,
     OBRAS,
+    POSTS,
     NUEVA_OBRA,
     GESTION_OBRA,
     INFORME,

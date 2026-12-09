@@ -4,16 +4,17 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.grupo_5_biosur.data.local.GrabadorAudio
+import com.example.grupo_5_biosur.data.local.ProveedorUbicacion
 import com.example.grupo_5_biosur.data.model.CategoriaPersonal
 import com.example.grupo_5_biosur.data.model.ConfiguracionCostos
-import com.example.grupo_5_biosur.data.model.EquipamientoObra
 import com.example.grupo_5_biosur.data.model.Entry
-import com.example.grupo_5_biosur.data.model.MaterialObra
-import com.example.grupo_5_biosur.data.model.PersonalObra
 import com.example.grupo_5_biosur.data.model.TipoEquipamiento
 import com.example.grupo_5_biosur.data.model.UnidadMaterial
+import com.example.grupo_5_biosur.data.model.conEquipamiento
+import com.example.grupo_5_biosur.data.model.conMaterial
+import com.example.grupo_5_biosur.data.model.conPersonal
 import com.example.grupo_5_biosur.data.repository.ObrasRepository
-import com.example.grupo_5_biosur.data.repository.ObrasRepositoryArchivo
+import com.example.grupo_5_biosur.data.repository.ObrasRepositoryFabrica
 import com.example.grupo_5_biosur.ui.state.AdeliaUiState
 import com.example.grupo_5_biosur.ui.state.NuevaObraUiState
 import com.example.grupo_5_biosur.ui.state.Pantalla
@@ -29,6 +30,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 /**
  * ViewModel de la app: concentra el estado de la UI y las acciones del usuario.
@@ -36,8 +38,9 @@ import kotlinx.coroutines.launch
  */
 class AdeliaViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val repositorio: ObrasRepository = ObrasRepositoryArchivo(application)
+    private val repositorio: ObrasRepository = ObrasRepositoryFabrica.crear(application)
     private val grabador = GrabadorAudio(application)
+    private val proveedorUbicacion = ProveedorUbicacion(application)
 
     private val _estado = MutableStateFlow(AdeliaUiState())
     val estado: StateFlow<AdeliaUiState> = _estado.asStateFlow()
@@ -78,6 +81,16 @@ class AdeliaViewModel(application: Application) : AndroidViewModel(application) 
         if (!_estado.value.grabando) {
             _estado.update { it.copy(pantalla = Pantalla.OBRAS) }
         }
+    }
+
+    fun verPosts() {
+        if (!_estado.value.grabando) {
+            _estado.update { it.copy(pantalla = Pantalla.POSTS) }
+        }
+    }
+
+    fun volverDePosts() {
+        _estado.update { it.copy(pantalla = Pantalla.OBRAS) }
     }
 
     fun abrirGestionObra() {
@@ -125,38 +138,82 @@ class AdeliaViewModel(application: Application) : AndroidViewModel(application) 
         _estado.update {
             it.copy(
                 pantalla = Pantalla.NUEVA_OBRA,
-                nuevaObra = NuevaObraUiState()
+                nuevaObra = NuevaObraUiState(),
+                obteniendoUbicacion = false
             )
         }
     }
 
     fun cancelarNuevaObra() {
         _estado.update {
-            it.copy(pantalla = if (it.obraAbierta != null) Pantalla.OBRA else Pantalla.OBRAS)
+            it.copy(
+                pantalla = if (it.obraAbierta != null) Pantalla.OBRA else Pantalla.OBRAS,
+                obteniendoUbicacion = false
+            )
         }
     }
 
     fun actualizarNombreNuevaObra(nombre: String) {
-        _estado.update {
-            it.copy(nuevaObra = it.nuevaObra.copy(nombre = nombre, nombreError = null))
-        }
+        actualizarFormulario { it.copy(nombre = nombre, nombreError = null) }
     }
 
     fun actualizarFechaNuevaObra(fecha: String) {
-        _estado.update {
-            it.copy(nuevaObra = it.nuevaObra.copy(fecha = fecha, fechaError = null))
-        }
+        actualizarFormulario { it.copy(fecha = fecha, fechaError = null) }
     }
 
     fun actualizarHoraInicioNuevaObra(hora: String) {
-        _estado.update {
-            it.copy(nuevaObra = it.nuevaObra.copy(horaInicio = hora, horarioError = null))
-        }
+        actualizarFormulario { it.copy(horaInicio = hora, horarioError = null) }
     }
 
     fun actualizarHoraFinNuevaObra(hora: String) {
-        _estado.update {
-            it.copy(nuevaObra = it.nuevaObra.copy(horaFin = hora, horarioError = null))
+        actualizarFormulario { it.copy(horaFin = hora, horarioError = null) }
+    }
+
+    fun actualizarUbicacionNuevaObra(ubicacion: String) {
+        actualizarFormulario {
+            it.copy(ubicacion = ubicacion, latitud = null, longitud = null)
+        }
+    }
+
+    private fun actualizarFormulario(cambio: (NuevaObraUiState) -> NuevaObraUiState) {
+        _estado.update { it.copy(nuevaObra = cambio(it.nuevaObra)) }
+    }
+
+    /** Pide la ubicación real al GPS y completa el formulario. */
+    fun obtenerUbicacionNuevaObra() {
+        if (_estado.value.obteniendoUbicacion) return
+        _estado.update { it.copy(obteniendoUbicacion = true) }
+
+        viewModelScope.launch {
+            proveedorUbicacion.obtenerUbicacion().fold(
+                onSuccess = { ubicacion ->
+                    val descripcion = ubicacion.descripcion
+                        ?: String.format(
+                            Locale.US,
+                            "%.5f, %.5f",
+                            ubicacion.latitud,
+                            ubicacion.longitud
+                        )
+                    _estado.update { estado ->
+                        estado.copy(
+                            obteniendoUbicacion = false,
+                            nuevaObra = estado.nuevaObra.copy(
+                                ubicacion = descripcion,
+                                latitud = ubicacion.latitud,
+                                longitud = ubicacion.longitud
+                            )
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    _estado.update {
+                        it.copy(
+                            obteniendoUbicacion = false,
+                            mensaje = error.message ?: "No se pudo obtener la ubicación"
+                        )
+                    }
+                }
+            )
         }
     }
 
@@ -166,40 +223,14 @@ class AdeliaViewModel(application: Application) : AndroidViewModel(application) 
         categoria: CategoriaPersonal,
         cantidad: Int
     ) {
-        val cantidadSegura = cantidad.coerceIn(1, 99)
-        _estado.update { estado ->
-            val actual = estado.nuevaObra.personal
-            val nueva = if (id == null) {
-                actual + PersonalObra(
-                    id = GeneradorId.nuevo(),
-                    equipo = equipo,
-                    categoria = categoria,
-                    cantidad = cantidadSegura
-                )
-            } else {
-                actual.map {
-                    if (it.id == id) {
-                        it.copy(
-                            equipo = equipo,
-                            categoria = categoria,
-                            cantidad = cantidadSegura
-                        )
-                    } else {
-                        it
-                    }
-                }
-            }
-            estado.copy(nuevaObra = estado.nuevaObra.copy(personal = nueva))
+        actualizarFormulario {
+            it.copy(personal = it.personal.conPersonal(id, equipo, categoria, cantidad))
         }
     }
 
     fun quitarPersonalNuevaObra(id: Long) {
-        _estado.update { estado ->
-            estado.copy(
-                nuevaObra = estado.nuevaObra.copy(
-                    personal = estado.nuevaObra.personal.filterNot { it.id == id }
-                )
-            )
+        actualizarFormulario {
+            it.copy(personal = it.personal.filterNot { fila -> fila.id == id })
         }
     }
 
@@ -209,43 +240,15 @@ class AdeliaViewModel(application: Application) : AndroidViewModel(application) 
         tipo: TipoEquipamiento,
         cantidad: Int
     ) {
-        val nombreLimpio = nombre.trim()
-        if (nombreLimpio.isEmpty()) return
-        val cantidadSegura = cantidad.coerceIn(1, 99)
-
-        _estado.update { estado ->
-            val actual = estado.nuevaObra.equipamiento
-            val nuevo = if (id == null) {
-                actual + EquipamientoObra(
-                    id = GeneradorId.nuevo(),
-                    nombre = nombreLimpio,
-                    tipo = tipo,
-                    cantidad = cantidadSegura
-                )
-            } else {
-                actual.map {
-                    if (it.id == id) {
-                        it.copy(
-                            nombre = nombreLimpio,
-                            tipo = tipo,
-                            cantidad = cantidadSegura
-                        )
-                    } else {
-                        it
-                    }
-                }
-            }
-            estado.copy(nuevaObra = estado.nuevaObra.copy(equipamiento = nuevo))
+        if (nombre.isBlank()) return
+        actualizarFormulario {
+            it.copy(equipamiento = it.equipamiento.conEquipamiento(id, nombre, tipo, cantidad))
         }
     }
 
     fun quitarEquipamientoNuevaObra(id: Long) {
-        _estado.update { estado ->
-            estado.copy(
-                nuevaObra = estado.nuevaObra.copy(
-                    equipamiento = estado.nuevaObra.equipamiento.filterNot { it.id == id }
-                )
-            )
+        actualizarFormulario {
+            it.copy(equipamiento = it.equipamiento.filterNot { fila -> fila.id == id })
         }
     }
 
@@ -256,46 +259,19 @@ class AdeliaViewModel(application: Application) : AndroidViewModel(application) 
         cantidad: Double,
         precioUnitario: Long
     ) {
-        val nombreLimpio = nombre.trim()
-        if (nombreLimpio.isEmpty() || cantidad <= 0.0 || precioUnitario < 0L) return
-        val cantidadSegura = cantidad.coerceAtMost(999_999.0)
-        val precioSeguro = precioUnitario.coerceAtMost(999_999_999L)
-
-        _estado.update { estado ->
-            val actual = estado.nuevaObra.materiales
-            val nuevo = if (id == null) {
-                actual + MaterialObra(
-                    id = GeneradorId.nuevo(),
-                    nombre = nombreLimpio,
-                    unidad = unidad,
-                    cantidad = cantidadSegura,
-                    precioUnitario = precioSeguro
+        if (nombre.isBlank() || cantidad <= 0.0 || precioUnitario < 0L) return
+        actualizarFormulario {
+            it.copy(
+                materiales = it.materiales.conMaterial(
+                    id, nombre, unidad, cantidad, precioUnitario
                 )
-            } else {
-                actual.map {
-                    if (it.id == id) {
-                        it.copy(
-                            nombre = nombreLimpio,
-                            unidad = unidad,
-                            cantidad = cantidadSegura,
-                            precioUnitario = precioSeguro
-                        )
-                    } else {
-                        it
-                    }
-                }
-            }
-            estado.copy(nuevaObra = estado.nuevaObra.copy(materiales = nuevo))
+            )
         }
     }
 
     fun quitarMaterialNuevaObra(id: Long) {
-        _estado.update { estado ->
-            estado.copy(
-                nuevaObra = estado.nuevaObra.copy(
-                    materiales = estado.nuevaObra.materiales.filterNot { it.id == id }
-                )
-            )
+        actualizarFormulario {
+            it.copy(materiales = it.materiales.filterNot { fila -> fila.id == id })
         }
     }
 
@@ -335,6 +311,8 @@ class AdeliaViewModel(application: Application) : AndroidViewModel(application) 
             horaInicio = formulario.horaInicio,
             horaFin = formulario.horaFin,
             ubicacion = formulario.ubicacion.trim().ifEmpty { null },
+            latitud = formulario.latitud,
+            longitud = formulario.longitud,
             personal = formulario.personal,
             equipamiento = formulario.equipamiento,
             materiales = formulario.materiales
@@ -344,7 +322,8 @@ class AdeliaViewModel(application: Application) : AndroidViewModel(application) 
             it.copy(
                 obraAbiertaId = id,
                 pantalla = Pantalla.OBRA,
-                nuevaObra = NuevaObraUiState()
+                nuevaObra = NuevaObraUiState(),
+                obteniendoUbicacion = false
             )
         }
     }
@@ -360,28 +339,10 @@ class AdeliaViewModel(application: Application) : AndroidViewModel(application) 
         cantidad: Int
     ) {
         val obra = _estado.value.obraAbierta ?: return
-        val cantidadSegura = cantidad.coerceIn(1, 99)
-        val nueva = if (id == null) {
-            obra.personal + PersonalObra(
-                id = GeneradorId.nuevo(),
-                equipo = equipo,
-                categoria = categoria,
-                cantidad = cantidadSegura
-            )
-        } else {
-            obra.personal.map {
-                if (it.id == id) {
-                    it.copy(
-                        equipo = equipo,
-                        categoria = categoria,
-                        cantidad = cantidadSegura
-                    )
-                } else {
-                    it
-                }
-            }
-        }
-        repositorio.guardarPersonal(obra.id, nueva)
+        repositorio.guardarPersonal(
+            obra.id,
+            obra.personal.conPersonal(id, equipo, categoria, cantidad)
+        )
     }
 
     fun quitarPersonalObra(id: Long) {
@@ -396,31 +357,11 @@ class AdeliaViewModel(application: Application) : AndroidViewModel(application) 
         cantidad: Int
     ) {
         val obra = _estado.value.obraAbierta ?: return
-        val nombreLimpio = nombre.trim()
-        if (nombreLimpio.isEmpty()) return
-        val cantidadSegura = cantidad.coerceIn(1, 99)
-
-        val nuevo = if (id == null) {
-            obra.equipamiento + EquipamientoObra(
-                id = GeneradorId.nuevo(),
-                nombre = nombreLimpio,
-                tipo = tipo,
-                cantidad = cantidadSegura
-            )
-        } else {
-            obra.equipamiento.map {
-                if (it.id == id) {
-                    it.copy(
-                        nombre = nombreLimpio,
-                        tipo = tipo,
-                        cantidad = cantidadSegura
-                    )
-                } else {
-                    it
-                }
-            }
-        }
-        repositorio.guardarEquipamiento(obra.id, nuevo)
+        if (nombre.isBlank()) return
+        repositorio.guardarEquipamiento(
+            obra.id,
+            obra.equipamiento.conEquipamiento(id, nombre, tipo, cantidad)
+        )
     }
 
     fun quitarEquipamientoObra(id: Long) {
@@ -436,34 +377,11 @@ class AdeliaViewModel(application: Application) : AndroidViewModel(application) 
         precioUnitario: Long
     ) {
         val obra = _estado.value.obraAbierta ?: return
-        val nombreLimpio = nombre.trim()
-        if (nombreLimpio.isEmpty() || cantidad <= 0.0 || precioUnitario < 0L) return
-        val cantidadSegura = cantidad.coerceAtMost(999_999.0)
-        val precioSeguro = precioUnitario.coerceAtMost(999_999_999L)
-
-        val nuevos = if (id == null) {
-            obra.materiales + MaterialObra(
-                id = GeneradorId.nuevo(),
-                nombre = nombreLimpio,
-                unidad = unidad,
-                cantidad = cantidadSegura,
-                precioUnitario = precioSeguro
-            )
-        } else {
-            obra.materiales.map {
-                if (it.id == id) {
-                    it.copy(
-                        nombre = nombreLimpio,
-                        unidad = unidad,
-                        cantidad = cantidadSegura,
-                        precioUnitario = precioSeguro
-                    )
-                } else {
-                    it
-                }
-            }
-        }
-        repositorio.guardarMateriales(obra.id, nuevos)
+        if (nombre.isBlank() || cantidad <= 0.0 || precioUnitario < 0L) return
+        repositorio.guardarMateriales(
+            obra.id,
+            obra.materiales.conMaterial(id, nombre, unidad, cantidad, precioUnitario)
+        )
     }
 
     fun quitarMaterialObra(id: Long) {

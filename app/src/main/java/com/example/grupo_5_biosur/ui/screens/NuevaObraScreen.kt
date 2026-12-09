@@ -1,5 +1,9 @@
 package com.example.grupo_5_biosur.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,15 +14,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -42,7 +49,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.example.grupo_5_biosur.data.model.CategoriaPersonal
 import com.example.grupo_5_biosur.data.model.EquipamientoObra
 import com.example.grupo_5_biosur.data.model.MaterialObra
@@ -71,6 +80,10 @@ fun NuevaObraScreen(
     onFechaChange: (String) -> Unit,
     onHoraInicioChange: (String) -> Unit,
     onHoraFinChange: (String) -> Unit,
+    onUbicacionChange: (String) -> Unit,
+    onObtenerUbicacion: () -> Unit,
+    onErrorUbicacion: (String) -> Unit,
+    obteniendoUbicacion: Boolean,
     onGuardarPersonal: (Long?, String?, CategoriaPersonal, Int) -> Unit,
     onQuitarPersonal: (Long) -> Unit,
     onGuardarEquipamiento: (Long?, String, TipoEquipamiento, Int) -> Unit,
@@ -90,6 +103,41 @@ fun NuevaObraScreen(
     var equipamientoEnEdicion by remember { mutableStateOf<EquipamientoObra?>(null) }
     var mostrarDialogoMaterial by remember { mutableStateOf(false) }
     var materialEnEdicion by remember { mutableStateOf<MaterialObra?>(null) }
+
+    val contexto = LocalContext.current
+    val lanzadorPermisosUbicacion = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { permisos ->
+        val concedido = permisos[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            permisos[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (concedido) {
+            onObtenerUbicacion()
+        } else {
+            onErrorUbicacion("Se necesita el permiso de ubicación para usar el GPS")
+        }
+    }
+
+    fun pedirUbicacion() {
+        val fino = ContextCompat.checkSelfPermission(
+            contexto,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        val grueso = ContextCompat.checkSelfPermission(
+            contexto,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+
+        if (fino || grueso) {
+            onObtenerUbicacion()
+        } else {
+            lanzadorPermisosUbicacion.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                )
+            )
+        }
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -150,14 +198,44 @@ fun NuevaObraScreen(
                 onClick = { mostrarHoraFin = true }
             )
 
-            // Placeholder: la ubicación GPS se implementará más adelante.
+            val latitud = estado.latitud
+            val longitud = estado.longitud
             OutlinedTextField(
-                value = "GPS — próximamente",
-                onValueChange = {},
-                enabled = false,
-                readOnly = true,
+                value = estado.ubicacion,
+                onValueChange = onUbicacionChange,
                 label = { Text("Ubicación") },
+                placeholder = { Text("Escribe una referencia o usa el GPS") },
                 leadingIcon = { Icon(Icons.Default.Place, contentDescription = null) },
+                trailingIcon = {
+                    if (obteniendoUbicacion) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        IconButton(onClick = { pedirUbicacion() }) {
+                            Icon(
+                                Icons.Default.MyLocation,
+                                contentDescription = "Usar mi ubicación GPS"
+                            )
+                        }
+                    }
+                },
+                supportingText = {
+                    Text(
+                        if (latitud != null && longitud != null) {
+                            String.format(
+                                Locale.US,
+                                "GPS: %.5f, %.5f",
+                                latitud,
+                                longitud
+                            )
+                        } else {
+                            "Toca el ícono para obtener tu ubicación"
+                        }
+                    )
+                },
+                singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
 

@@ -24,6 +24,8 @@ interface ObrasRepository {
         horaInicio: String,
         horaFin: String,
         ubicacion: String?,
+        latitud: Double?,
+        longitud: Double?,
         personal: List<PersonalObra>,
         equipamiento: List<EquipamientoObra>,
         materiales: List<MaterialObra>

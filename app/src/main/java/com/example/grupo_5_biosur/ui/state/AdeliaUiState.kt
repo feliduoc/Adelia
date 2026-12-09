@@ -14,6 +14,7 @@ data class AdeliaUiState(
     val camaraAbierta: Boolean = false,
     val grabando: Boolean = false,
     val segundosGrabando: Int = 0,
+    val obteniendoUbicacion: Boolean = false,
     val sucesoElegido: Long? = null,
     val destino: Long? = null,
     val mostrarDialogoRenombrar: Boolean = false,

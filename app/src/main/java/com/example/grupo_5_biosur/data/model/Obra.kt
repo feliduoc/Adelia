@@ -8,6 +8,8 @@ data class Obra(
     val horaInicio: String,   // "HH:mm"
     val horaFin: String,      // "HH:mm"
     val ubicacion: String? = null,
+    val latitud: Double? = null,
+    val longitud: Double? = null,
     val personal: List<PersonalObra> = emptyList(),
     val equipamiento: List<EquipamientoObra> = emptyList(),
     val materiales: List<MaterialObra> = emptyList(),

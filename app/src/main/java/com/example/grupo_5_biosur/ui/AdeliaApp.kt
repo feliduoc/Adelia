@@ -53,6 +53,7 @@ import com.example.grupo_5_biosur.ui.screens.InformeObraScreen
 import com.example.grupo_5_biosur.ui.screens.NuevaObraScreen
 import com.example.grupo_5_biosur.ui.screens.ObraScreen
 import com.example.grupo_5_biosur.ui.screens.ObrasScreen
+import com.example.grupo_5_biosur.ui.screens.PostsScreen
 import com.example.grupo_5_biosur.ui.state.Pantalla
 import com.example.grupo_5_biosur.ui.viewmodel.AdeliaViewModel
 import com.example.grupo_5_biosur.util.fechaLarga
@@ -65,6 +66,7 @@ private fun ordenPantalla(pantalla: Pantalla): Int = when (pantalla) {
     Pantalla.OBRAS -> 0
     Pantalla.OBRA -> 1
     Pantalla.NUEVA_OBRA -> 1
+    Pantalla.POSTS -> 2
     Pantalla.GESTION_OBRA -> 2
     Pantalla.INFORME -> 2
     Pantalla.CONFIGURACION_COSTOS -> 3
@@ -81,6 +83,7 @@ fun AdeliaApp(viewModel: AdeliaViewModel) {
             Pantalla.GESTION_OBRA -> viewModel.volverAObra()
             Pantalla.INFORME -> viewModel.volverAObra()
             Pantalla.CONFIGURACION_COSTOS -> viewModel.volverAInforme()
+            Pantalla.POSTS -> viewModel.volverDePosts()
             else -> viewModel.verObras()
         }
     }
@@ -161,6 +164,10 @@ fun AdeliaApp(viewModel: AdeliaViewModel) {
                         onFechaChange = viewModel::actualizarFechaNuevaObra,
                         onHoraInicioChange = viewModel::actualizarHoraInicioNuevaObra,
                         onHoraFinChange = viewModel::actualizarHoraFinNuevaObra,
+                        onUbicacionChange = viewModel::actualizarUbicacionNuevaObra,
+                        onObtenerUbicacion = viewModel::obtenerUbicacionNuevaObra,
+                        onErrorUbicacion = viewModel::mostrarError,
+                        obteniendoUbicacion = estado.obteniendoUbicacion,
                         onGuardarPersonal = viewModel::guardarPersonalNuevaObra,
                         onQuitarPersonal = viewModel::quitarPersonalNuevaObra,
                         onGuardarEquipamiento = viewModel::guardarEquipamientoNuevaObra,
@@ -219,6 +226,8 @@ fun AdeliaApp(viewModel: AdeliaViewModel) {
                             horaInicio = obra.horaInicio,
                             horaFin = obra.horaFin,
                             ubicacion = obra.ubicacion,
+                            latitud = obra.latitud,
+                            longitud = obra.longitud,
                             personal = obra.personal,
                             equipamiento = obra.equipamiento,
                             materiales = obra.materiales,
@@ -245,12 +254,17 @@ fun AdeliaApp(viewModel: AdeliaViewModel) {
                     }
                 }
 
+                Pantalla.POSTS -> {
+                    PostsScreen(onVolver = viewModel::volverDePosts)
+                }
+
                 Pantalla.OBRAS -> {
                     ObrasScreen(
                         obras = estado.obras,
                         onAbrir = viewModel::abrirObra,
                         onNuevaObra = viewModel::abrirFormularioNuevaObra,
                         onGenerarInforme = viewModel::abrirInformeDeObra,
+                        onVerPosts = viewModel::verPosts,
                         onVolverAObra = if (estado.obraAbierta != null) {
                             viewModel::volverAObra
                         } else {

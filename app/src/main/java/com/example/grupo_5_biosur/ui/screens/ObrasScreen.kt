@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material3.FabPosition
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -45,6 +46,7 @@ fun ObrasScreen(
     onAbrir: (Long) -> Unit,
     onNuevaObra: () -> Unit,
     onGenerarInforme: (Long) -> Unit,
+    onVerPosts: () -> Unit,
     onVolverAObra: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -89,6 +91,13 @@ fun ObrasScreen(
                         style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier.padding(bottom = 8.dp)
                     )
+                    Spacer(Modifier.weight(1f))
+                    IconButton(onClick = onVerPosts) {
+                        Icon(
+                            Icons.Default.Public,
+                            contentDescription = "Ver publicaciones de la API"
+                        )
+                    }
                 }
             }
 

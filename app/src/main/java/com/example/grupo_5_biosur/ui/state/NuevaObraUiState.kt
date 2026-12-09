@@ -12,6 +12,8 @@ data class NuevaObraUiState(
     val horaInicio: String = "",
     val horaFin: String = "",
     val ubicacion: String = "",
+    val latitud: Double? = null,
+    val longitud: Double? = null,
     val personal: List<PersonalObra> = emptyList(),
     val equipamiento: List<EquipamientoObra> = emptyList(),
     val materiales: List<MaterialObra> = emptyList(),

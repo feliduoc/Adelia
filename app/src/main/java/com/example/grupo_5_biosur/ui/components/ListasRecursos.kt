@@ -31,12 +31,7 @@ fun ListaPersonal(
     modifier: Modifier = Modifier
 ) {
     if (personal.isEmpty()) {
-        Text(
-            text = "Sin personal registrado",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
-            modifier = modifier
-        )
+        ListaVacia("Sin personal registrado", modifier)
         return
     }
 
@@ -66,12 +61,11 @@ fun ListaPersonal(
                             text = "×${fila.cantidad}",
                             style = MaterialTheme.typography.bodyMedium
                         )
-                        IconButton(onClick = { onEditar(fila) }) {
-                            Icon(Icons.Default.Edit, contentDescription = "Editar personal")
-                        }
-                        IconButton(onClick = { onQuitar(fila) }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Eliminar personal")
-                        }
+                        BotonesFila(
+                            entidad = "personal",
+                            onEditar = { onEditar(fila) },
+                            onQuitar = { onQuitar(fila) }
+                        )
                     }
                 }
             }
@@ -88,12 +82,7 @@ fun ListaMateriales(
     modifier: Modifier = Modifier
 ) {
     if (materiales.isEmpty()) {
-        Text(
-            text = "Sin materiales registrados",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
-            modifier = modifier
-        )
+        ListaVacia("Sin materiales registrados", modifier)
         return
     }
 
@@ -121,12 +110,11 @@ fun ListaMateriales(
                     ),
                     style = MaterialTheme.typography.bodyMedium
                 )
-                IconButton(onClick = { onEditar(material) }) {
-                    Icon(Icons.Default.Edit, contentDescription = "Editar material")
-                }
-                IconButton(onClick = { onQuitar(material) }) {
-                    Icon(Icons.Default.Delete, contentDescription = "Eliminar material")
-                }
+                BotonesFila(
+                    entidad = "material",
+                    onEditar = { onEditar(material) },
+                    onQuitar = { onQuitar(material) }
+                )
             }
         }
     }
@@ -140,12 +128,7 @@ fun ListaEquipamiento(
     modifier: Modifier = Modifier
 ) {
     if (equipamiento.isEmpty()) {
-        Text(
-            text = "Sin equipamiento registrado",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
-            modifier = modifier
-        )
+        ListaVacia("Sin equipamiento registrado", modifier)
         return
     }
 
@@ -173,13 +156,36 @@ fun ListaEquipamiento(
                         )
                     }
                 }
-                IconButton(onClick = { onEditar(equipo) }) {
-                    Icon(Icons.Default.Edit, contentDescription = "Editar equipamiento")
-                }
-                IconButton(onClick = { onQuitar(equipo) }) {
-                    Icon(Icons.Default.Delete, contentDescription = "Eliminar equipamiento")
-                }
+                BotonesFila(
+                    entidad = "equipamiento",
+                    onEditar = { onEditar(equipo) },
+                    onQuitar = { onQuitar(equipo) }
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun ListaVacia(texto: String, modifier: Modifier) {
+    Text(
+        text = texto,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun BotonesFila(
+    entidad: String,
+    onEditar: () -> Unit,
+    onQuitar: () -> Unit
+) {
+    IconButton(onClick = onEditar) {
+        Icon(Icons.Default.Edit, contentDescription = "Editar $entidad")
+    }
+    IconButton(onClick = onQuitar) {
+        Icon(Icons.Default.Delete, contentDescription = "Eliminar $entidad")
     }
 }

@@ -24,7 +24,7 @@ import org.json.JSONObject
 import java.io.File
 
 private const val NOMBRE_ARCHIVO = "obras.json"
-private const val VERSION_DATOS = 3
+private const val VERSION_DATOS = 4
 private const val TAG = "ObrasRepository"
 
 /**
@@ -53,6 +53,8 @@ class ObrasRepositoryArchivo(contexto: Context) : ObrasRepository {
         horaInicio: String,
         horaFin: String,
         ubicacion: String?,
+        latitud: Double?,
+        longitud: Double?,
         personal: List<PersonalObra>,
         equipamiento: List<EquipamientoObra>,
         materiales: List<MaterialObra>
@@ -64,6 +66,8 @@ class ObrasRepositoryArchivo(contexto: Context) : ObrasRepository {
             horaInicio = horaInicio,
             horaFin = horaFin,
             ubicacion = ubicacion,
+            latitud = latitud,
+            longitud = longitud,
             personal = personal,
             equipamiento = equipamiento,
             materiales = materiales
@@ -108,6 +112,13 @@ class ObrasRepositoryArchivo(contexto: Context) : ObrasRepository {
 
     override fun renombrar(obraId: Long, nombre: String) {
         actualizar(obraId) { it.copy(nombre = nombre) }
+    }
+
+    /** Reemplaza el conjunto completo de obras (sincronización con el backend). */
+    fun reemplazarObras(nuevas: List<Obra>) {
+        _obras.value = nuevas
+        guardar()
+        GeneradorId.sincronizar(maxId(nuevas))
     }
 
     private fun actualizar(obraId: Long, cambio: (Obra) -> Obra) {
@@ -174,18 +185,12 @@ class ObrasRepositoryArchivo(contexto: Context) : ObrasRepository {
         put("horaInicio", obra.horaInicio)
         put("horaFin", obra.horaFin)
         put("ubicacion", obra.ubicacion ?: JSONObject.NULL)
-        put("personal", JSONArray().apply {
-            obra.personal.forEach { put(escribirPersonal(it)) }
-        })
-        put("equipamiento", JSONArray().apply {
-            obra.equipamiento.forEach { put(escribirEquipamiento(it)) }
-        })
-        put("materiales", JSONArray().apply {
-            obra.materiales.forEach { put(escribirMaterial(it)) }
-        })
-        put("sucesos", JSONArray().apply {
-            obra.sucesos.forEach { put(escribirSuceso(it)) }
-        })
+        put("latitud", obra.latitud ?: JSONObject.NULL)
+        put("longitud", obra.longitud ?: JSONObject.NULL)
+        put("personal", obra.personal.aJsonArray(::escribirPersonal))
+        put("equipamiento", obra.equipamiento.aJsonArray(::escribirEquipamiento))
+        put("materiales", obra.materiales.aJsonArray(::escribirMaterial))
+        put("sucesos", obra.sucesos.aJsonArray(::escribirSuceso))
     }
 
     private fun escribirPersonal(personal: PersonalObra): JSONObject = JSONObject().apply {
@@ -253,38 +258,6 @@ class ObrasRepositoryArchivo(contexto: Context) : ObrasRepository {
         }
 
     private fun leerObra(json: JSONObject): Obra {
-        val personal = json.optJSONArray("personal")?.let { array ->
-            buildList {
-                for (i in 0 until array.length()) {
-                    array.optJSONObject(i)?.let { leerPersonal(it) }?.let { add(it) }
-                }
-            }
-        } ?: emptyList()
-
-        val equipamiento = json.optJSONArray("equipamiento")?.let { array ->
-            buildList {
-                for (i in 0 until array.length()) {
-                    array.optJSONObject(i)?.let { leerEquipamiento(it) }?.let { add(it) }
-                }
-            }
-        } ?: emptyList()
-
-        val materiales = json.optJSONArray("materiales")?.let { array ->
-            buildList {
-                for (i in 0 until array.length()) {
-                    array.optJSONObject(i)?.let { leerMaterial(it) }?.let { add(it) }
-                }
-            }
-        } ?: emptyList()
-
-        val sucesos = json.optJSONArray("sucesos")?.let { array ->
-            buildList {
-                for (i in 0 until array.length()) {
-                    array.optJSONObject(i)?.let { add(leerSuceso(it)) }
-                }
-            }
-        } ?: emptyList()
-
         return Obra(
             id = json.optLong("id"),
             nombre = json.optString("nombre"),
@@ -292,10 +265,14 @@ class ObrasRepositoryArchivo(contexto: Context) : ObrasRepository {
             horaInicio = json.optString("horaInicio"),
             horaFin = json.optString("horaFin"),
             ubicacion = json.textoONull("ubicacion"),
-            personal = personal,
-            equipamiento = equipamiento,
-            materiales = materiales,
-            sucesos = sucesos
+            latitud = json.numeroONull("latitud"),
+            longitud = json.numeroONull("longitud"),
+            personal = json.optJSONArray("personal")?.mapear(::leerPersonal).orEmpty(),
+            equipamiento = json.optJSONArray("equipamiento")
+                ?.mapear(::leerEquipamiento)
+                .orEmpty(),
+            materiales = json.optJSONArray("materiales")?.mapear(::leerMaterial).orEmpty(),
+            sucesos = json.optJSONArray("sucesos")?.mapear(::leerSuceso).orEmpty()
         )
     }
 
@@ -342,18 +319,10 @@ class ObrasRepositoryArchivo(contexto: Context) : ObrasRepository {
 
     private fun leerSuceso(json: JSONObject): Suceso {
         val principal = json.optJSONObject("principal")?.let(::leerEntry) ?: Entry(0L, "")
-        val adjuntos = json.optJSONArray("adjuntos")?.let { array ->
-            buildList {
-                for (i in 0 until array.length()) {
-                    array.optJSONObject(i)?.let { add(leerEntry(it)) }
-                }
-            }
-        } ?: emptyList()
-
         return Suceso(
             id = json.optLong("id"),
             principal = principal,
-            adjuntos = adjuntos
+            adjuntos = json.optJSONArray("adjuntos")?.mapear(::leerEntry).orEmpty()
         )
     }
 
@@ -444,3 +413,20 @@ private data class DatosCargados(
 
 private fun JSONObject.textoONull(clave: String): String? =
     if (!has(clave) || isNull(clave)) null else optString(clave)
+
+private fun JSONObject.numeroONull(clave: String): Double? =
+    if (!has(clave) || isNull(clave)) null else optDouble(clave)
+
+/** Convierte cada objeto del arreglo y descarta los que no se pueden leer. */
+private fun <T> JSONArray.mapear(transformar: (JSONObject) -> T?): List<T> {
+    val items = ArrayList<T>(length())
+    for (i in 0 until length()) {
+        val valor = optJSONObject(i)?.let(transformar) ?: continue
+        items += valor
+    }
+    return items
+}
+
+/** Escribe una lista completa como arreglo JSON con el mismo formato. */
+private fun <T> List<T>.aJsonArray(escribir: (T) -> Any): JSONArray =
+    JSONArray().apply { forEach { put(escribir(it)) } }
