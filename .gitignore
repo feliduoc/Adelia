@@ -13,3 +13,10 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Credenciales y configuracion local (no subir al repositorio)
+keystore.properties
+keystore/
+*.jks
+*.keystore
+local.properties
